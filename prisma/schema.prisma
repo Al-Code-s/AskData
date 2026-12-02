@@ -1,0 +1,104 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "mysql"
+  url = env("DATABASE_URL")
+}
+model User {
+  id           String @id @default(cuid())
+  email        String @unique @db.VarChar(191)
+  passwordHash String
+  admin        Boolean @default(false)
+  active       Boolean @default(true)
+  createdAt    DateTime @default(now())
+  sessions     Session[]
+  surveys      Survey[]
+}
+model Session {
+  tokenHash String @id @db.Char(64)
+  userId    String
+  expiresAt DateTime
+  user      User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([expiresAt])
+}
+model EmailCode {
+  email     String @db.VarChar(191)
+  purpose   String @db.VarChar(12)
+  hash      String @db.Char(64)
+  expiresAt DateTime
+  attempts  Int @default(0)
+  @@id([email, purpose])
+}
+model RateLimit {
+  key        String @id @db.Char(64)
+  count      Int
+  expiresAt  DateTime
+  @@index([expiresAt])
+}
+model Survey {
+  id          String @id @default(cuid())
+  slug        String @unique
+  ownerId     String
+  owner       User @relation(fields: [ownerId], references: [id])
+  draft       Json
+  closesAt    DateTime?
+  closed      Boolean @default(false)
+  publishedAt DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  versions    SurveyVersion[]
+  @@index([ownerId, updatedAt])
+}
+model SurveyVersion {
+  id        String @id @default(cuid())
+  surveyId  String
+  number    Int
+  content   Json
+  survey    Survey @relation(fields: [surveyId], references: [id], onDelete: Cascade)
+  responses Response[]
+  @@unique([surveyId, number])
+}
+model Response {
+  id         String @id @default(cuid())
+  versionId  String
+  version    SurveyVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  requestId  String? @unique
+  generated  Boolean @default(false)
+  answers    Json
+  createdAt  DateTime @default(now())
+  @@index([versionId, createdAt])
+}
+model Category {
+  id        String @id @default(cuid())
+  name      String @unique @db.VarChar(80)
+  templates Template[]
+}
+model Template {
+  id          String @id @default(cuid())
+  categoryId  String
+  category    Category @relation(fields: [categoryId], references: [id])
+  content     Json
+  active      Boolean @default(false)
+  updatedAt   DateTime @updatedAt
+}
+model AiSettings {
+  id           Int @id @default(1)
+  endpoint     String
+  model        String
+  encryptedKey String @db.Text
+  dailyLimit   Int @default(10)
+}
+model Voucher {
+  id          String @id @default(cuid())
+  codeHash    String @unique @db.Char(64)
+  encryptedCode String? @db.VarChar(110)
+  hint        String @db.VarChar(12)
+  maxCount    Int
+  createdAt   DateTime @default(now())
+  deletedAt   DateTime?
+  redeemedAt  DateTime?
+  redeemedBy  String?
+  surveyId    String?
+  usedCount   Int?
+}

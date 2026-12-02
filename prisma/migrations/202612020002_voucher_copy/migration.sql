@@ -1,0 +1,1 @@
+ALTER TABLE `Voucher` ADD COLUMN `encryptedCode` VARCHAR(110) NULL;

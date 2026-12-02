@@ -1,0 +1,10 @@
+node_modules/
+.next/
+.env
+.env.local
+.npm-cache/
+.mysql-test/
+.mysql-local/
+*.tsbuildinfo
+__pycache__/
+!.env.example

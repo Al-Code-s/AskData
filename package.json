@@ -1,0 +1,36 @@
+{
+  "name": "askdata",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --hostname 0.0.0.0",
+    "build": "next build",
+    "start": "next start --hostname 0.0.0.0",
+    "typecheck": "tsc --noEmit",
+    "db:deploy": "prisma migrate deploy",
+    "db:generate": "prisma generate",
+    "admin:create": "node --env-file=.env scripts/admin.mjs",
+    "postinstall": "prisma generate"
+  },
+  "dependencies": {
+    "next": "15.5.29",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "@prisma/client": "6.19.0",
+    "prisma": "6.19.0",
+    "zod": "^3.25.0",
+    "qrcode": "^1.5.4",
+    "nodemailer": "^8.0.0",
+    "exceljs": "^4.4.0",
+    "docx": "^9.5.0",
+    "lucide-react": "^0.468.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/nodemailer": "^7.0.0"
+  }
+}
