@@ -23,6 +23,11 @@ export type Draft = z.infer<typeof draftSchema>;
 export type Question = Draft["questions"][number];
 export type Answers = Record<string, string | string[]>;
 export const emptyDraft: Draft = { title: "未命名问卷", description: "", questions: [] };
+export function numberedQuestionTitle(title: string, index: number) {
+  const text = title.trim().replace(/^(?:[0-9０-９]+(?:[、)）]|[.．:：](?![0-9０-９]))\s*)+/u, "");
+  return (index + 1) + "." + (text || "未填写题目");
+}
+
 export const formatDate = (value: string | Date) => new Intl.DateTimeFormat("zh-CN", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Shanghai"
 }).format(new Date(value));

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { db } from "./db";
 import { clientIp, InputError, limit, sha } from "./security";
 import { Answers, Draft, draftSchema, emptyDraft, publishSchema, validateAnswers } from "./survey";
+import { prepareSample } from "./sample";
 
 type Tx = Prisma.TransactionClient;
 export function accepts(survey: { publishedAt: Date | null; closesAt: Date | null; closed: boolean }) {
@@ -68,8 +69,18 @@ export async function redeem(id:string,userId:string,input:unknown) {
   await owned(id,userId);
   await limit("redeem",userId,25,60_000);
   const codeHash = sha(code.toLowerCase());
+  const initial = await db.voucher.findUnique({where:{codeHash}});
+  if (!initial || initial.deletedAt) throw new InputError("兑换码无效",404);
+  if (initial.redeemedAt) {
+    if (initial.redeemedBy === userId && initial.surveyId === id && initial.usedCount === count) return;
+    throw new InputError("兑换码已使用",409);
+  }
+  if (count > initial.maxCount) throw new InputError(`该兑换码最多可填写 ${initial.maxCount} 份`);
+  const plannedVersion = await db.surveyVersion.findFirst({where:{surveyId:id},orderBy:{number:"desc"}});
+  if (!plannedVersion) throw new InputError("请先发布这份问卷");
+  const sample = await prepareSample(draftSchema.parse(plannedVersion.content));
   await db.$transaction(async tx => {
-    await locked(tx,id);
+    const survey = await locked(tx,id);
     const version = await tx.surveyVersion.findFirst({where:{surveyId:id},orderBy:{number:"desc"}});
     if (!version) throw new InputError("请先发布这份问卷");
     const voucher = await tx.voucher.findUnique({where:{codeHash}});
@@ -78,28 +89,25 @@ export async function redeem(id:string,userId:string,input:unknown) {
       if (voucher.redeemedBy === userId && voucher.surveyId === id && voucher.usedCount === count) return;
       throw new InputError("兑换码已使用",409);
     }
+    if (version.id !== plannedVersion.id) throw new InputError("问卷已更新，请重试。兑换码仍可使用",409);
     if (count > voucher.maxCount) throw new InputError(`该兑换码最多可填写 ${voucher.maxCount} 份`);
+    const redeemedAt = new Date();
+    const start = survey.publishedAt?.getTime();
+    const end = Math.min(redeemedAt.getTime(), survey.closesAt?.getTime() ?? Infinity);
+    if (start === undefined || end < start) throw new InputError("问卷没有可用的填写时间范围",409);
     const claimed = await tx.voucher.updateMany({
       where:{id:voucher.id,redeemedAt:null,deletedAt:null},
-      data:{redeemedAt:new Date(),redeemedBy:userId,surveyId:id,usedCount:count}
+      data:{redeemedAt,redeemedBy:userId,surveyId:id,usedCount:count}
     });
     if (!claimed.count) throw new InputError("兑换码已使用或已删除",409);
-    const draft = draftSchema.parse(version.content);
     for (let offset = 0; offset < count; offset += 50) {
       const size = Math.min(50,count-offset);
-      await tx.response.createMany({data:Array.from({length:size},() => ({
-        versionId:version.id,generated:true,answers:sample(draft)
-      }))});
+      await tx.response.createMany({data:Array.from({length:size},(_,index) => {
+        const fraction = (offset + index + randomInt(1_000_000) / 1_000_000) / count;
+        return {versionId:version.id,generated:true,answers:sample(),createdAt:new Date(start + Math.floor((end - start) * fraction))};
+      })});
     }
   },{timeout:30_000});
-}
-function sample(draft:Draft): Answers {
-  return Object.fromEntries(draft.questions.flatMap<[string, string | string[]]>(q => {
-    if (q.type === "text") return q.required ? [[q.id,"系统生成示例"]] : [];
-    if (q.type === "single") return [[q.id,q.options[randomInt(q.options.length)].id]];
-    const choices = q.options.filter(() => randomInt(3) === 0).map(o => o.id);
-    return [[q.id,choices.length ? choices : [q.options[randomInt(q.options.length)].id]]];
-  }));
 }
 export const generateVoucher = () => randomBytes(12).toString("hex");
 export function importDraft(content:unknown) {

@@ -5,6 +5,7 @@ node_modules/
 .npm-cache/
 .mysql-test/
 .mysql-local/
+.spss-venv/
 *.tsbuildinfo
 __pycache__/
 !.env.example

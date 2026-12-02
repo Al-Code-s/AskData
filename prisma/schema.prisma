@@ -52,6 +52,7 @@ model Survey {
 }
 model SurveyVersion {
   id        String @id @default(cuid())
+  shareToken String? @unique @db.Char(48)
   surveyId  String
   number    Int
   content   Json

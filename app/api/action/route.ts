@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { randomBytes } from "node:crypto";
 import { db } from "@/lib/db";
 import { json, respond } from "@/lib/http";
 import { authenticate, encrypt, endSession, InputError, sha } from "@/lib/security";
@@ -33,6 +34,32 @@ export async function POST(request:Request) {
         const survey = await owned(id.parse(data.id),user.id);
         await db.survey.update({where:{id:survey.id},data:{closed:true}});
         break;
+      }
+      case "delete-survey": {
+        const removed = await db.survey.deleteMany({where:{id:id.parse(data.id),ownerId:user.id}});
+        if (!removed.count) throw new InputError("找不到这份问卷",404);
+        break;
+      }
+      case "share-results": {
+        const {versionId,enabled} = z.object({versionId:id,enabled:z.boolean()}).parse(data);
+        const where = {id:versionId,survey:{ownerId:user.id,publishedAt:{not:null}}};
+        const token = await db.$transaction(async tx => {
+          if (enabled) {
+            await tx.surveyVersion.updateMany({
+              where:{...where,shareToken:null},
+              data:{shareToken:randomBytes(24).toString("hex")}
+            });
+            const version = await tx.surveyVersion.findFirst({where,select:{shareToken:true}});
+            if (!version) throw new InputError("找不到这份问卷版本",404);
+            return version.shareToken;
+          }
+          const result = await tx.surveyVersion.updateMany({where,data:{shareToken:null}});
+          if (!result.count && !await tx.surveyVersion.findFirst({where,select:{id:true}})) {
+            throw new InputError("找不到这份问卷版本",404);
+          }
+          return null;
+        });
+        return Response.json({token});
       }
       case "ai-draft":
         return Response.json({draft:await makeAiDraft(user.id,data)});

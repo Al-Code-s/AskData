@@ -1,7 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import { Check, Send } from "lucide-react";
-import { Answers, Draft } from "@/lib/survey";
+import { Answers, Draft, numberedQuestionTitle } from "@/lib/survey";
 import { action, Feedback, useAction } from "./client";
 
 export function Answer({draft,slug,versionId,preview=false}:{draft:Draft;slug?:string;versionId?:string;preview?:boolean}) {
@@ -24,7 +24,7 @@ export function Answer({draft,slug,versionId,preview=false}:{draft:Draft;slug?:s
       <div className="progress-label">已填写 {answered} / {draft.questions.length} 题</div><progress aria-label="填写进度" max={draft.questions.length || 1} value={answered}/></div>
     {draft.questions.map((q,i)=><fieldset key={q.id} className="panel answer-question">
       <div className="question-label"><span>{q.type==="multiple"?"多选":q.type==="single"?"单选":"问答"}</span>{q.required && <span className="required">必填</span>}</div>
-      <h2 id={"label-"+q.id}>{i+1}. {q.title || "未填写题目"}</h2>
+      <h2 id={"label-"+q.id}>{numberedQuestionTitle(q.title,i)}</h2>
       {q.type==="text" ? <textarea aria-labelledby={"label-"+q.id} rows={4} maxLength={1000} required={q.required} placeholder="请填写你的回答"
         value={typeof answers[q.id]==="string"?answers[q.id]:""} onChange={e=>{const value=e.target.value;setAnswers(a=>({...a,[q.id]:value}));}}/> :
         <div className="answer-options">{q.options.map(o=>{

@@ -1,8 +1,10 @@
 import Link from "next/link";
-import { ArrowUpRight, ClipboardList, LayoutGrid, Library, Shield } from "lucide-react";
+import Image from "next/image";
+import { ArrowUpRight, LayoutGrid, Library, Shield } from "lucide-react";
+import brandIcon from "../app/icon.png";
 import { Logout } from "./client";
 export function Brand() {
-  return <Link className="brand" href="/"><span className="brand-icon"><ClipboardList size={20}/></span>问数通</Link>;
+  return <Link className="brand" href="/"><Image className="brand-icon" src={brandIcon} alt="" width={38} height={38}/>问数通</Link>;
 }
 export function Shell({user,active,children}:{user:{email:string;admin:boolean};active:string;children:React.ReactNode}) {
   return <div className="app-shell"><header className="app-top"><Brand/><div className="account"><span className="account-email">{user.email}</span><Logout/></div></header>

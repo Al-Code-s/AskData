@@ -42,8 +42,8 @@ export async function GET(request:Request, {params}:{params:Promise<{id:string}>
     if (!version) throw new InputError("找不到可导出的问卷版本",404);
     const {draft,rows} = version;
     const fields = variables(draft);
-    const values = rows.map(r => [r.id,r.createdAt.toISOString(),Number(r.generated),...fields.map(f => f.value(r.answers))]);
-    const headers = ["RESPONSE_ID","SUBMITTED_AT","GENERATED",...fields.map(f => f.name)];
+    const values = rows.map(r => [r.id,r.createdAt.toISOString(),...fields.map(f => f.value(r.answers))]);
+    const headers = ["RESPONSE_ID","SUBMITTED_AT",...fields.map(f => f.name)];
     let bytes: ArrayBuffer | Buffer;
     let type: string;
     if (format === "xlsx") {
@@ -54,7 +54,7 @@ export async function GET(request:Request, {params}:{params:Promise<{id:string}>
       const dictionary = workbook.addWorksheet("变量说明");
       dictionary.addRow(["变量","含义","编码"]);
       dictionary.addRows([
-        ["RESPONSE_ID","答卷编号",""],["SUBMITTED_AT","提交时间（UTC）",""],["GENERATED","答卷来源","0=受访者；1=系统生成"],
+        ["RESPONSE_ID","答卷编号",""],["SUBMITTED_AT","提交时间（UTC）",""],
         ...fields.map(f => [f.name,f.label,Object.entries(f.labels ?? {}).map(([code,label]) => code+"="+label).join("；")])
       ]);
       for (const sheet of [data,dictionary]) {
@@ -69,13 +69,13 @@ export async function GET(request:Request, {params}:{params:Promise<{id:string}>
     } else if (format === "docx") {
       const children = [
         new Paragraph({text:draft.title,heading:HeadingLevel.TITLE}),
-        new Paragraph(`问卷版本 ${version.number}｜答卷 ${rows.length} 份｜系统生成 ${rows.filter(r => r.generated).length} 份`),
+        new Paragraph(`问卷版本 ${version.number}｜答卷 ${rows.length} 份`),
         new Paragraph("导出时间 " + formatDate(new Date()))
       ];
       questionStats(draft,rows).forEach((stat,i) => {
         children.push(new Paragraph({text:`${i+1}. ${stat.question.title}`,heading:HeadingLevel.HEADING_1}));
-        children.push(new Paragraph(`有效作答人数 ${stat.total}`));
-        stat.options.forEach(o => children.push(new Paragraph(`${o.label}：${o.count} 人（${stat.total ? (o.count/stat.total*100).toFixed(1) : "0.0"}%）`)));
+        children.push(new Paragraph(`有效作答 ${stat.total} 份`));
+        stat.options.forEach(o => children.push(new Paragraph(`${o.label}：${o.count} 份（${stat.total ? (o.count/stat.total*100).toFixed(1) : "0.0"}%）`)));
         stat.texts.forEach(t => children.push(new Paragraph(t)));
       });
       bytes = await Packer.toBuffer(new Document({sections:[{children}]}));

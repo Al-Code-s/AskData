@@ -3,12 +3,13 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev --hostname 0.0.0.0",
+    "dev": "node --env-file-if-exists=.env scripts/start-web.mjs dev",
     "build": "next build",
-    "start": "next start --hostname 0.0.0.0",
+    "start": "node --env-file-if-exists=.env scripts/start-web.mjs start",
     "typecheck": "tsc --noEmit",
     "db:deploy": "prisma migrate deploy",
     "db:generate": "prisma generate",
+    "db:seed-templates": "node --experimental-strip-types --env-file=.env scripts/seed-thesis-templates.mjs",
     "admin:create": "node --env-file=.env scripts/admin.mjs",
     "postinstall": "prisma generate"
   },

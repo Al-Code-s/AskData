@@ -1,8 +1,41 @@
 "use client";
-import { useEffect } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Download, RefreshCw, Ticket } from "lucide-react";
-import { action, Feedback, useAction } from "./client";
+import { Download, RefreshCw, Share2, Ticket, X } from "lucide-react";
+import { action, copyInput, Feedback, useAction } from "./client";
+
+export function ShareResults({versionId,number,base,token}:{versionId:string;number:number;base:string;token:string|null}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const heading = useId();
+  const router = useRouter();
+  const task = useAction();
+  const url = token ? base + "/r/" + token : "";
+  const change = (enabled:boolean) => task.run(async()=>{
+    await action("share-results",{versionId,enabled});
+    router.refresh();
+  },enabled?"分享已开启":"分享已关闭");
+  return <>
+    <button type="button" className="button outline" onClick={()=>dialog.current?.showModal()}><Share2 size={16}/>分享结果</button>
+    <dialog ref={dialog} className="redeem-dialog" aria-labelledby={heading}>
+      <div className="stack">
+        <div className="spread"><h2 id={heading}>分享问卷结果</h2>
+          <button type="button" className="icon-button" aria-label="关闭弹窗" onClick={()=>dialog.current?.close()}><X size={18}/></button>
+        </div>
+        <p className="muted">持有链接的人可免登录查看版本 V{number} 的汇总统计。问答原文和答卷明细仅在管理页可见。</p>
+        {url ? <>
+          <label>结果链接<input ref={input} readOnly value={url} onFocus={event=>event.currentTarget.select()}/></label>
+          <div className="row">
+            <button className="button primary" disabled={task.busy} onClick={()=>task.run(()=>copyInput(input.current),"链接已复制")}>复制链接</button>
+            <a className="button outline" href={url} target="_blank" rel="noreferrer">打开分享页</a>
+            <button className="button ghost" disabled={task.busy} onClick={()=>change(false)}>关闭分享</button>
+          </div>
+        </> : <div><button className="button primary" disabled={task.busy} onClick={()=>change(true)}>生成分享链接</button></div>}
+        <Feedback {...task}/>
+      </div>
+    </dialog>
+  </>;
+}
 
 export function AutoRefresh({enabled}:{enabled:boolean}) {
   const router=useRouter();
@@ -13,18 +46,53 @@ export function AutoRefresh({enabled}:{enabled:boolean}) {
   },[enabled,router]);
   return <button className="button outline" onClick={()=>router.refresh()}><RefreshCw size={16}/>刷新</button>;
 }
-export function Redeem({id}:{id:string}) {
+export function Redeem({id,title,published}:{id:string;title:string;published:boolean}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  const [open,setOpen] = useState(false);
+  const [busy,setBusy] = useState(false);
+  return <>
+    <button type="button" className="button outline" onClick={()=>{
+      dialog.current?.showModal();
+      setOpen(true);
+    }}><Ticket size={16}/>问卷一键填写</button>
+    <dialog ref={dialog} className="redeem-dialog" aria-labelledby={heading}
+      onCancel={event=>{if(busy) event.preventDefault();}} onClose={()=>setOpen(false)}>
+      <div className="stack">
+        <div className="spread"><h2 id={heading}>问卷一键填写</h2>
+          <button type="button" className="icon-button" aria-label="关闭弹窗" disabled={busy} onClick={()=>dialog.current?.close()}><X size={18}/></button>
+        </div>
+        <p className="redeem-survey-title">{title}</p>
+        {open && (published
+          ? <RedeemForm id={id} setBusy={setBusy} onClose={()=>dialog.current?.close()}/>
+          : <p className="muted">请先发布这份问卷，发布后即可使用兑换码。</p>)}
+      </div>
+    </dialog>
+  </>;
+}
+
+function RedeemForm({id,setBusy,onClose}:{id:string;setBusy:(busy:boolean)=>void;onClose:()=>void}) {
   const task=useAction();const router=useRouter();
-  return <details className="panel content-panel"><summary><Ticket size={18}/> 问卷一键填写</summary>
-    <form className="stack detail-form" onSubmit={e=>{
-      e.preventDefault();const form=e.currentTarget;const fields=new FormData(form);
-      task.run(async()=>{await action("redeem",{id,code:fields.get("code"),count:Number(fields.get("count"))});form.reset();router.refresh();},"系统生成的答卷已保存");
-    }}>
-      <p className="muted">使用管理员提供的一次性兑换码。填写份数须在兑换码上限内，兑换成功后该码即用完。</p>
-      <div className="form-grid"><label>兑换码<input name="code" required maxLength={24} spellCheck={false} autoComplete="off" placeholder="输入 24 位兑换码"/></label><label>填写份数<input name="count" type="number" required min={1} step={1} placeholder="输入正整数"/></label></div>
-      <Feedback {...task}/><div><button className="button primary" disabled={task.busy}>{task.busy?"填写中…":"确认一键填写"}</button></div>
-    </form>
-  </details>;
+  return <form className="stack" onSubmit={event=>{
+    event.preventDefault();const form=event.currentTarget;const fields=new FormData(form);
+    task.run(async()=>{
+      setBusy(true);
+      try {
+        await action("redeem",{id,code:String(fields.get("code")).trim(),count:Number(fields.get("count"))});
+        form.reset();
+        router.refresh();
+      } finally {setBusy(false);}
+    },"答卷已保存");
+  }}>
+    <p className="muted">输入兑换码，平台找人帮你填写真实问卷。填写份数不得超过兑换码上限。兑换成功后，此码即用完。</p>
+    <label>兑换码<input name="code" required pattern="[0-9a-fA-F]{24}" maxLength={24} spellCheck={false} autoComplete="off" placeholder="输入 24 位兑换码"/></label>
+    <label>填写份数<input name="count" type="number" required min={1} step={1} placeholder="输入正整数"/></label>
+    <Feedback {...task}/>
+    <div className="row redeem-footer">
+      <button type="button" className="button outline" disabled={task.busy} onClick={onClose}>关闭</button>
+      <button className="button primary" disabled={task.busy}>{task.busy?"填写中…":"确认一键填写"}</button>
+    </div>
+  </form>;
 }
 export function Downloads({id,version}:{id:string;version:string}) {
   const task=useAction();
