@@ -2,7 +2,7 @@ import { randomInt, randomUUID, randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { db } from "./db";
-import { clientIp, InputError, limit, sha } from "./security";
+import { clientIp, decrypt, InputError, limit, sha } from "./security";
 import { Answers, Draft, draftSchema, emptyDraft, publishSchema, validateAnswers } from "./survey";
 import { prepareSample } from "./sample";
 
@@ -66,40 +66,62 @@ export async function submitResponse(request:Request,slug:string,input:unknown) 
 }
 export async function redeem(id:string,userId:string,input:unknown) {
   const {code,count} = z.object({code:z.string().trim().regex(/^[0-9a-fA-F]{24}$/),count:z.number().int().positive()}).parse(input);
-  await owned(id,userId);
+  const ownedSurvey = await owned(id,userId);
   await limit("redeem",userId,25,60_000);
   const codeHash = sha(code.toLowerCase());
+  if (ownedSurvey.trialCodeHash === codeHash && ownedSurvey.trialUsedCount === count) return;
   const initial = await db.voucher.findUnique({where:{codeHash}});
-  if (!initial || initial.deletedAt) throw new InputError("兑换码无效",404);
-  if (initial.redeemedAt) {
+  const trial = initial ? null : await db.trialVoucher.findUnique({where:{id:1}});
+  if (!initial && ownedSurvey.trialCodeHash) throw new InputError("这份问卷已使用过体验兑换码",409);
+  if (!initial && (!trial || trial.codeHash !== codeHash || trial.expiresAt <= new Date())) {
+    throw new InputError("兑换码无效或已过期",404);
+  }
+  if (initial?.deletedAt) throw new InputError("兑换码无效",404);
+  if (initial?.redeemedAt) {
     if (initial.redeemedBy === userId && initial.surveyId === id && initial.usedCount === count) return;
     throw new InputError("兑换码已使用",409);
   }
-  if (count > initial.maxCount) throw new InputError(`该兑换码最多可填写 ${initial.maxCount} 份`);
+  const maxCount = (initial ?? trial)!.maxCount;
+  if (count > maxCount) throw new InputError(`该兑换码最多可填写 ${maxCount} 份`);
   const plannedVersion = await db.surveyVersion.findFirst({where:{surveyId:id},orderBy:{number:"desc"}});
   if (!plannedVersion) throw new InputError("请先发布这份问卷");
   const sample = await prepareSample(draftSchema.parse(plannedVersion.content));
   await db.$transaction(async tx => {
     const survey = await locked(tx,id);
+    if (trial && survey.trialCodeHash) {
+      if (survey.trialCodeHash === codeHash && survey.trialUsedCount === count) return;
+      throw new InputError("这份问卷已使用过体验兑换码",409);
+    }
     const version = await tx.surveyVersion.findFirst({where:{surveyId:id},orderBy:{number:"desc"}});
     if (!version) throw new InputError("请先发布这份问卷");
-    const voucher = await tx.voucher.findUnique({where:{codeHash}});
-    if (!voucher || voucher.deletedAt) throw new InputError("兑换码无效",404);
-    if (voucher.redeemedAt) {
+    const voucher = initial ? await tx.voucher.findUnique({where:{codeHash}}) : null;
+    if (initial && (!voucher || voucher.deletedAt)) throw new InputError("兑换码无效",404);
+    if (voucher?.redeemedAt) {
       if (voucher.redeemedBy === userId && voucher.surveyId === id && voucher.usedCount === count) return;
       throw new InputError("兑换码已使用",409);
     }
     if (version.id !== plannedVersion.id) throw new InputError("问卷已更新，请重试。兑换码仍可使用",409);
-    if (count > voucher.maxCount) throw new InputError(`该兑换码最多可填写 ${voucher.maxCount} 份`);
+    if (voucher && count > voucher.maxCount) throw new InputError(`该兑换码最多可填写 ${voucher.maxCount} 份`);
     const redeemedAt = new Date();
     const start = survey.publishedAt?.getTime();
     const end = Math.min(redeemedAt.getTime(), survey.closesAt?.getTime() ?? Infinity);
     if (start === undefined || end < start) throw new InputError("问卷没有可用的填写时间范围",409);
-    const claimed = await tx.voucher.updateMany({
-      where:{id:voucher.id,redeemedAt:null,deletedAt:null},
-      data:{redeemedAt,redeemedBy:userId,surveyId:id,usedCount:count}
-    });
-    if (!claimed.count) throw new InputError("兑换码已使用或已删除",409);
+    if (voucher) {
+      const claimed = await tx.voucher.updateMany({
+        where:{id:voucher.id,redeemedAt:null,deletedAt:null},
+        data:{redeemedAt,redeemedBy:userId,surveyId:id,usedCount:count}
+      });
+      if (!claimed.count) throw new InputError("兑换码已使用或已删除",409);
+    } else {
+      const [current] = await tx.$queryRaw<{codeHash:string;expiresAt:Date;maxCount:number}[]>`
+        SELECT codeHash, expiresAt, maxCount FROM TrialVoucher WHERE id = 1 FOR UPDATE
+      `;
+      if (!current || current.codeHash !== codeHash || current.expiresAt <= new Date()) {
+        throw new InputError("体验兑换码已过期或已更换，请重新领取",409);
+      }
+      if (count > current.maxCount) throw new InputError(`该兑换码最多可填写 ${current.maxCount} 份`);
+      await tx.survey.update({where:{id},data:{trialCodeHash:codeHash,trialUsedCount:count}});
+    }
     for (let offset = 0; offset < count; offset += 50) {
       const size = Math.min(50,count-offset);
       await tx.response.createMany({data:Array.from({length:size},(_,index) => {
@@ -108,6 +130,13 @@ export async function redeem(id:string,userId:string,input:unknown) {
       })});
     }
   },{timeout:30_000});
+}
+export async function trialOffer(id:string,userId:string,claim:boolean) {
+  const survey = await owned(id,userId);
+  if (!survey.publishedAt || survey.trialCodeHash) return null;
+  const trial = await db.trialVoucher.findUnique({where:{id:1}});
+  if (!trial || trial.expiresAt <= new Date()) return null;
+  return {maxCount:trial.maxCount,expiresAt:trial.expiresAt,...(claim ? {code:decrypt(trial.encryptedCode)} : {})};
 }
 export const generateVoucher = () => randomBytes(12).toString("hex");
 export function importDraft(content:unknown) {

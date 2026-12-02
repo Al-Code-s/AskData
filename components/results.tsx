@@ -73,22 +73,42 @@ export function Redeem({id,title,published}:{id:string;title:string;published:bo
 
 function RedeemForm({id,setBusy,onClose}:{id:string;setBusy:(busy:boolean)=>void;onClose:()=>void}) {
   const task=useAction();const router=useRouter();
+  const [trial,setTrial] = useState(false);
+  const [code,setCode] = useState("");
+  const [count,setCount] = useState("");
+  useEffect(()=>{
+    let mounted = true;
+    action<{trial:unknown}>("trial-offer",{id})
+      .then(result=>{if(mounted) setTrial(Boolean(result.trial));}).catch(()=>{});
+    return ()=>{mounted = false;};
+  },[id]);
   return <form className="stack" onSubmit={event=>{
     event.preventDefault();const form=event.currentTarget;const fields=new FormData(form);
     task.run(async()=>{
       setBusy(true);
       try {
         await action("redeem",{id,code:String(fields.get("code")).trim(),count:Number(fields.get("count"))});
-        form.reset();
+        setCode("");setCount("");
+        const result = await action<{trial:unknown}>("trial-offer",{id}).catch(()=>null);
+        if(result) setTrial(Boolean(result.trial));
         router.refresh();
       } finally {setBusy(false);}
     },"答卷已保存");
   }}>
     <p className="muted">输入兑换码，平台找人帮你填写真实问卷。填写份数不得超过兑换码上限。兑换成功后，此码即用完。</p>
-    <label>兑换码<input name="code" required pattern="[0-9a-fA-F]{24}" maxLength={24} spellCheck={false} autoComplete="off" placeholder="输入 24 位兑换码"/></label>
-    <label>填写份数<input name="count" type="number" required min={1} step={1} placeholder="输入正整数"/></label>
+    <label>兑换码<input name="code" value={code} onChange={event=>setCode(event.target.value)} required pattern="[0-9a-fA-F]{24}" maxLength={24} spellCheck={false} autoComplete="off" placeholder="输入 24 位兑换码"/></label>
+    <label>填写份数<input name="count" value={count} onChange={event=>setCount(event.target.value)} type="number" required min={1} step={1} placeholder="输入正整数"/></label>
     <Feedback {...task}/>
     <div className="row redeem-footer">
+      {trial && <button type="button" className="button outline trial-button" disabled={task.busy} onClick={()=>task.run(async()=>{
+        const result = await action<{trial:{code:string;maxCount:number}|null}>("trial-offer",{id,claim:true});
+        if (!result.trial) {
+          setTrial(false);
+          throw new Error("当前问卷没有可用的体验兑换码");
+        }
+        setCode(result.trial.code);
+        setCount(String(result.trial.maxCount));
+      },"已填入体验兑换码和份数，请确认后提交")}>体验兑换码</button>}
       <button type="button" className="button outline" disabled={task.busy} onClick={onClose}>关闭</button>
       <button className="button primary" disabled={task.busy}>{task.busy?"填写中…":"确认一键填写"}</button>
     </div>

@@ -45,6 +45,8 @@ model Survey {
   closesAt    DateTime?
   closed      Boolean @default(false)
   publishedAt DateTime?
+  trialCodeHash String? @db.Char(64)
+  trialUsedCount Int?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   versions    SurveyVersion[]
@@ -102,4 +104,12 @@ model Voucher {
   redeemedBy  String?
   surveyId    String?
   usedCount   Int?
+}
+
+model TrialVoucher {
+  id            Int @id @default(1)
+  codeHash      String @db.Char(64)
+  encryptedCode String @db.VarChar(110)
+  maxCount      Int
+  expiresAt     DateTime
 }

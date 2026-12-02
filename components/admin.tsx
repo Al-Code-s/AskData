@@ -11,16 +11,17 @@ type Props={
   templates:{id:string;categoryId:string;active:boolean;content:Draft}[];
   vouchers:{id:string;hint:string;code:string|null;maxCount:number;usedCount:number|null;createdAt:Date;redeemedAt:Date|null;deletedAt:Date|null}[];
   settings:{endpoint:string;model:string;dailyLimit:number}|null;
+  trial:{code:string;maxCount:number;expiresAt:Date}|null;
 };
 const tabs=[{key:"users",label:"用户管理",Icon:Users},{key:"templates",label:"分类与模板",Icon:FolderOpen},{key:"ai",label:"AI 配置",Icon:Sparkles},{key:"vouchers",label:"兑换码",Icon:Ticket}];
 const example={title:"大学生学习习惯调查",description:"本问卷用于论文调研。",questions:[{title:"你通常在何时集中学习？",type:"single",required:true,options:["上午","下午","晚上"]},{title:"你对学习安排有哪些建议？",type:"text",required:false}]};
-export function Admin({users,categories,templates,vouchers,settings}:Props) {
+export function Admin({users,categories,templates,vouchers,settings,trial}:Props) {
   const [tab,setTab]=useState("users");
   return <div className="stack"><nav className="segmented admin-tabs" aria-label="管理模块">{tabs.map(({key,label,Icon})=><button className={tab===key?"active":""} aria-pressed={tab===key} key={key} onClick={()=>setTab(key)}><Icon size={17}/>{label}</button>)}</nav>
     {tab==="users"&&<UsersPanel users={users}/>}
     {tab==="templates"&&<TemplatesPanel categories={categories} templates={templates}/>}
     {tab==="ai"&&<AiPanel settings={settings}/>}
-    {tab==="vouchers"&&<VouchersPanel vouchers={vouchers}/>}
+    {tab==="vouchers"&&<><TrialVoucherPanel trial={trial}/><VouchersPanel vouchers={vouchers}/></>}
   </div>;
 }
 function UsersPanel({users}:Pick<Props,"users">) {
@@ -78,6 +79,42 @@ function AiPanel({settings}:Pick<Props,"settings">) {
     <label>每个用户每日调用上限<input name="dailyLimit" type="number" required min={1} max={500} defaultValue={settings?.dailyLimit??10}/></label>
     <Feedback {...task}/><div className="row"><button className="button primary" disabled={task.busy}>保存配置</button><button className="button outline" value="test" disabled={task.busy}>测试连接</button></div></form>;
 }
+function TrialVoucherPanel({trial}:Pick<Props,"trial">) {
+  const router = useRouter();
+  const task = useAction();
+  const input = useRef<HTMLInputElement>(null);
+  const valid = trial && new Date(trial.expiresAt).getTime() > Date.now();
+  return <section className="panel content-panel stack">
+    <h2>体验兑换码</h2>
+    <p className="muted">每份问卷可体验一次。生成新码后，之前的体验码立即失效。</p>
+    {trial && <>
+      <div className="row"><span className={valid?"tag live":"tag"}>{valid?"有效":"已过期"}</span>
+        <span>{trial.maxCount} 份 · 到期于 {formatDate(trial.expiresAt)}</span></div>
+      {valid && <div className="voucher-actions">
+        <input ref={input} readOnly aria-label="当前体验兑换码" value={trial.code} onFocus={event=>event.currentTarget.select()}/>
+        <button className="button outline" disabled={task.busy} onClick={()=>task.run(()=>copyInput(input.current),"体验兑换码已复制")}><Copy size={16}/>复制体验码</button>
+      </div>}
+    </>}
+    <form className="stack" onSubmit={event=>{
+      event.preventDefault();
+      const fields = new FormData(event.currentTarget);
+      task.run(async()=>{
+        const expiresAt = new Date(String(fields.get("expiry")) + "+08:00");
+        if (!Number.isFinite(expiresAt.getTime()) || expiresAt <= new Date()) throw new Error("请选择未来的到期时间");
+        await action("trial-voucher",{maxCount:Number(fields.get("count")),expiresAt:expiresAt.toISOString()});
+        router.refresh();
+      },"体验兑换码已生成");
+    }}>
+      <div className="form-grid">
+        <label>每份问卷可体验的答卷份数<input type="number" name="count" min={1} max={10000} required defaultValue={trial?.maxCount}/></label>
+        <label>到期时间（北京时间）<input type="datetime-local" name="expiry" required/></label>
+      </div>
+      <div><button className="button primary" disabled={task.busy}><Plus size={16}/>{valid?"生成并替换体验码":"生成体验兑换码"}</button></div>
+    </form>
+    <Feedback {...task}/>
+  </section>;
+}
+
 function VouchersPanel({vouchers}:Pick<Props,"vouchers">) {
   const task=useAction();const router=useRouter();
   return <section className="panel content-panel stack"><h2>一次性兑换码</h2><form className="form-grid" onSubmit={e=>{

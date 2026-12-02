@@ -5,11 +5,11 @@ import { json, respond } from "@/lib/http";
 import { authenticate, encrypt, endSession, InputError, sha } from "@/lib/security";
 import { changeAccount, login, sendCode } from "@/lib/auth";
 import { aiEndpoint, askAi, makeAiDraft } from "@/lib/ai";
-import { createSurvey, generateVoucher, importDraft, owned, redeem, saveSurvey, submitResponse } from "@/lib/records";
+import { createSurvey, generateVoucher, importDraft, owned, redeem, saveSurvey, submitResponse, trialOffer } from "@/lib/records";
 
 export const runtime = "nodejs";
 const id = z.string().min(1).max(80);
-const adminActions = new Set(["user-status","category","rename-category","template","template-status","ai-settings","ai-test","voucher","voucher-delete"]);
+const adminActions = new Set(["user-status","category","rename-category","template","template-status","ai-settings","ai-test","voucher","voucher-delete","trial-voucher"]);
 
 export async function POST(request:Request) {
   try {
@@ -66,6 +66,24 @@ export async function POST(request:Request) {
       case "redeem":
         await redeem(id.parse(data.id),user.id,data);
         break;
+      case "trial-offer":
+        return Response.json({trial:await trialOffer(id.parse(data.id),user.id,data.claim === true)});
+      case "trial-voucher": {
+        const {maxCount,expiresAt} = z.object({
+          maxCount:z.number().int().min(1).max(10000),
+          expiresAt:z.string().datetime({offset:true})
+        }).parse(data);
+        const expiry = new Date(expiresAt);
+        if (expiry <= new Date()) throw new InputError("请选择未来的到期时间");
+        const code = generateVoucher();
+        await db.$executeRaw`
+          INSERT INTO TrialVoucher (id, codeHash, encryptedCode, maxCount, expiresAt)
+          VALUES (1, ${sha(code)}, ${encrypt(code)}, ${maxCount}, ${expiry})
+          ON DUPLICATE KEY UPDATE codeHash=VALUES(codeHash), encryptedCode=VALUES(encryptedCode),
+            maxCount=VALUES(maxCount), expiresAt=VALUES(expiresAt)
+        `;
+        break;
+      }
       case "user-status": {
         const { id:userId,active } = z.object({id,active:z.boolean()}).parse(data);
         await db.$transaction(async tx => {
