@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Download, RefreshCw, Share2, Ticket, X } from "lucide-react";
@@ -63,9 +64,33 @@ export function Redeem({id,title,published}:{id:string;title:string;published:bo
           <button type="button" className="icon-button" aria-label="关闭弹窗" disabled={busy} onClick={()=>dialog.current?.close()}><X size={18}/></button>
         </div>
         <p className="redeem-survey-title">{title}</p>
+        <div><PurchaseVoucher/></div>
         {open && (published
           ? <RedeemForm id={id} setBusy={setBusy} onClose={()=>dialog.current?.close()}/>
           : <p className="muted">请先发布这份问卷，发布后即可使用兑换码。</p>)}
+      </div>
+    </dialog>
+  </>;
+}
+
+function PurchaseVoucher() {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const heading = useId();
+  return <>
+    <button type="button" className="button outline voucher-purchase" onClick={()=>dialog.current?.showModal()}>购买兑换码</button>
+    <dialog ref={dialog} className="redeem-dialog" aria-labelledby={heading}>
+      <div className="stack">
+        <div className="spread">
+          <h2 id={heading}>购买兑换码</h2>
+          <button type="button" className="icon-button" aria-label="关闭购买说明" onClick={()=>dialog.current?.close()}><X size={18}/></button>
+        </div>
+        <div className="voucher-price">
+          <span className="tag live">优惠活动</span>
+          <p><strong>¥5 / 次</strong> · 最多填写 1000 份</p>
+          <p className="muted">兑换后由平台自动生成模拟答卷。</p>
+        </div>
+        <p>扫码添加微信联系购买，或搜索微信号 <strong>kanwk1</strong>。</p>
+        <Image className="voucher-qr" src="/voucher-wechat.png" alt="添加微信 kanwk1 的二维码" width={582} height={648} unoptimized/>
       </div>
     </dialog>
   </>;
